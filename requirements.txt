@@ -1,0 +1,11 @@
+faster-whisper==1.2.1
+av>=11,<16            # faster-whisper 1.2.1 audio decoding breaks with newer PyAV
+onnxruntime           # Silero VAD
+numpy
+scipy                 # resampling to 16 kHz
+flask>=3.0
+flask-sock>=0.7
+soundcard>=0.4.3      # loopback capture (Windows / Linux)
+sounddevice>=0.4.6    # microphone capture
+jiwer>=3.0            # WER / CER
+pytest

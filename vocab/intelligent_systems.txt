@@ -1,0 +1,12 @@
+neural network
+deep learning
+machine learning
+backpropagation
+gradient descent
+learning rate
+epoch
+overfitting
+dataset
+transformer
+convolutional neural network
+reinforcement learning

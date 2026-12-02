@@ -1,0 +1,137 @@
+# Live Lecture Caption
+
+Real-time captions for students attending **streaming (remote) lectures**, built with a
+**local** Whisper model. The audio of the online class (Zoom/Teams) is captured
+directly from the laptop, transcribed while the lecturer is still speaking, and shown
+as live captions that can be scrolled back and saved as notes.
+
+Final project for **COMP6822001 – Speech Recognition**, BINUS University.
+
+- Runs fully on the user's computer: no external speech recognition API.
+- Partial captions update about every second; sentences become final after a short pause.
+- Shows latency and real-time factor live, and logs them for evaluation.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Audio source<br>loopback / mic / file] -->|96 ms blocks, 16 kHz| B[Queue]
+    B --> C[VAD<br>Silero or energy]
+    C -->|speech| D[Utterance buffer]
+    D -->|every ~1 s| E[Whisper greedy<br>PARTIAL]
+    D -->|0.7 s silence or 12 s max| F[Whisper beam 5<br>FINAL]
+    E --> G[WebSocket]
+    F --> G
+    G --> H[Browser UI<br>captions + latency]
+    F --> I[transcripts/*.txt + events.csv]
+```
+
+Whisper is not a streaming model, so the app makes it stream by **re-decoding the
+growing utterance buffer** every `partial_interval` seconds (fast greedy decoding,
+the text may still change). When the speaker pauses, the utterance is decoded once
+more with beam search and committed as **final** text. The previous final text is
+given to Whisper as a prompt, so the next sentence keeps context. A reader thread
+fills a queue so no audio is lost while the model is busy; if the model falls
+behind, partial decodes are skipped until it catches up.
+
+| Metric | Meaning |
+|---|---|
+| Partial latency | newest captured audio → partial caption on screen |
+| Final latency | end of speech → final caption (includes the 0.7 s pause used to detect the end) |
+| Real-time factor (RTF) | inference time ÷ audio duration decoded (< 1 = faster than real time) |
+| WER / CER | (substitutions + deletions + insertions) ÷ reference words / characters |
+
+## Setup
+
+Python 3.10+ recommended.
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+The Whisper model is downloaded once on the first run, then works offline.
+With an NVIDIA GPU (CUDA + cuDNN installed) it is used automatically; otherwise the
+model runs on CPU with int8 quantisation.
+
+## Run the app
+
+```bash
+python server.py --model small
+# then open http://localhost:8000
+```
+
+Useful options:
+
+| Option | Default | |
+|---|---|---|
+| `--model` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3` (bigger = more accurate, slower) |
+| `--language` | `id` | `id`, `en`, or `auto` |
+| `--vad` | `silero` | `silero` (neural, robust to noise) or `energy` (simple threshold) |
+| `--vocab-file` | – | course terms to bias recognition, e.g. `vocab/intelligent_systems.txt` |
+| `--partial-interval` | `1.0` | seconds of new audio between partial updates |
+| `--endpoint-silence` | `0.7` | pause length that ends a sentence |
+
+Audio sources in the UI:
+
+- **Loopback** – captures what the laptop is playing (the online class). Windows and Linux.
+  On macOS, install a virtual device such as BlackHole and use the mic source instead.
+- **Mikrofon** – the microphone.
+- **File demo** – plays an audio file from `samples/` at real-time speed (demos and
+  user-testing sessions with a recorded lecture).
+
+Each session is saved in `transcripts/`: the transcript (`.txt`) and every partial/final
+event with its latency (`_events.csv`).
+
+## Evaluation
+
+Put audio clips with a **manually written** reference transcript in one folder per
+experiment condition:
+
+```
+data/
+  baseline/     clip01.wav  clip01.txt
+  zoom_audio/   clip01.wav  clip01.txt
+  noise_10db/   ...
+```
+
+```bash
+# streamed at real-time speed through the same recognizer as the app
+python -m evaluation.evaluate data --model small --tag small
+
+# also compare with decoding each whole file at once (non-streaming upper bound)
+python -m evaluation.evaluate data --model small --offline
+
+# create a noisy condition from real recorded classroom noise
+python -m evaluation.add_noise data/baseline data/noise_10db --noise kelas.wav --snr 10
+```
+
+Results are written to `evaluation/results/<timestamp>/`: `summary.csv` (per condition),
+`clips.csv` (per clip) and `alignments.txt` (word-level alignment for error analysis).
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+The tests use a dummy model, so they run without downloading Whisper.
+`python server.py --fake` also starts the UI with the dummy model.
+
+## Project structure
+
+```
+app/
+  audio_sources.py   loopback / mic / file capture -> 16 kHz blocks
+  vad.py             Silero and energy-based voice activity detection
+  transcriber.py     local faster-whisper inference
+  streaming.py       partial/final streaming logic + latency measurement
+  config.py          audio format and streaming parameters
+server.py            Flask + WebSocket web app
+templates/, static/  browser UI
+evaluation/          WER/CER, latency, RTF experiments, noise mixing
+vocab/               domain vocabulary prompts
+docs/                AI usage log
+tests/
+```

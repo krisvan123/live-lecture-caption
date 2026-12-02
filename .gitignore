@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Session outputs and experiment audio can contain lecture recordings: keep them local.
+transcripts/
+samples/*
+!samples/README.md
+data/
