@@ -5,12 +5,17 @@ Pipeline (one block = 96 ms of audio):
     audio source --> queue --> VAD --> utterance buffer --> Whisper
                                            |                   |
                        every ~1 s of new audio  -> PARTIAL text (greedy, may change)
-                       ~0.7 s silence / 12 s max -> FINAL text   (beam search, fixed)
+                       ~0.7 s pause (0.25 s after 8 s) / 15 s max -> FINAL text (beam search)
 
 Whisper is not a streaming model by itself, so we make it stream by
 re-decoding the growing utterance buffer every `partial_interval` seconds
 ("growing window" decoding). When the speaker pauses, the utterance is
 decoded once more with higher-quality settings and committed as final.
+
+Stabilising partials ("local agreement"): a word in a partial is locked once two
+consecutive partial decodes agree on it (same words from the start). Locked words
+are not changed on screen anymore; only the tail after them may still change.
+This reduces flicker, a common complaint about live captions.
 
 Latency measured (all wall-clock, seconds):
   * partial_latency: newest audio in the buffer was captured -> partial shown
@@ -25,6 +30,17 @@ from collections import deque
 import numpy as np
 
 from .config import BLOCK_SEC, StreamConfig
+from .textfilter import norm_word
+
+
+def agreed_prefix(a, b):
+    """Number of leading words two hypotheses share (ignoring case/punctuation)."""
+    n = 0
+    for x, y in zip(a, b):
+        if norm_word(x) != norm_word(y):
+            break
+        n += 1
+    return n
 
 
 class StreamingRecognizer:
@@ -35,6 +51,7 @@ class StreamingRecognizer:
         self.audio_time = 0.0          # seconds of audio consumed so far
         self.context = ""              # recent final text, used as Whisper prompt
         self.preroll = deque(maxlen=max(1, round(self.cfg.preroll / BLOCK_SEC)))
+        self.last_partial_infer = 0.0
         self._reset_segment()
 
     def _reset_segment(self):
@@ -46,6 +63,8 @@ class StreamingRecognizer:
         self.last_voiced_wall = None   # wall time that block was captured
         self.silence = 0.0
         self.new_audio = 0.0           # audio since the last partial decode
+        self.prev_words = []           # words of the previous partial
+        self.stable = []               # locked words (local agreement)
 
     # ------------------------------------------------------------------ #
     def process_block(self, block, capture_wall, more_pending=False):
@@ -78,12 +97,20 @@ class StreamingRecognizer:
             self.silence += BLOCK_SEC
 
         seg_dur = len(self.seg) * BLOCK_SEC
-        if self.silence >= self.cfg.endpoint_silence or seg_dur >= self.cfg.max_segment:
-            forced = self.silence < self.cfg.endpoint_silence
-            events.extend(self._finalize(forced))
-        elif self.new_audio >= self.cfg.partial_interval and not more_pending:
+        endpoint = (self.cfg.endpoint_silence if seg_dur < self.cfg.soft_max_segment
+                    else self.cfg.soft_endpoint_silence)
+        if self.silence >= endpoint:
+            events.extend(self._finalize(forced=False))
+        elif seg_dur >= self.cfg.max_segment:
+            events.extend(self._finalize(forced=True))
+        elif self.new_audio >= self.partial_interval() and not more_pending:
             events.append(self._partial(capture_wall))
         return events
+
+    def partial_interval(self):
+        """Adaptive: if a partial decode took 1.2 s, wait >= 1.8 s of new audio before
+        the next one, so slow hardware does not fall further and further behind."""
+        return max(self.cfg.partial_interval, self.cfg.adaptive_factor * self.last_partial_infer)
 
     def flush(self):
         """Call at end of stream so the last utterance is not lost."""
@@ -101,9 +128,20 @@ class StreamingRecognizer:
         audio = np.concatenate(self.seg)
         text, infer = self.asr.transcribe(audio, final=False, context=self.context)
         self.new_audio = 0.0
+        self.last_partial_infer = infer
+        words = text.split()
+        agree = agreed_prefix(self.prev_words, words)
+        if agree > len(self.stable):
+            self.stable = words[:agree]
+        self.prev_words = words
+        # If the new decode disagrees inside the locked part we still show the locked
+        # words (the final decode will settle it) and append only the new tail.
+        unstable = words[len(self.stable):]
         return {
             "type": "partial",
-            "text": text,
+            "text": " ".join(self.stable + unstable),
+            "stable": " ".join(self.stable),
+            "unstable": " ".join(unstable),
             "latency": time.monotonic() - newest_capture_wall,
             "infer_time": infer,
             "audio_dur": len(audio) / 16000,

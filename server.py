@@ -31,6 +31,7 @@ ROOT = Path(__file__).parent
 SAMPLES_DIR = ROOT / "samples"
 TRANSCRIPTS_DIR = ROOT / "transcripts"
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
+MODEL_CHOICES = ["tiny", "base", "small", "medium", "large-v3-turbo"]
 
 app = Flask(__name__)
 sock = Sock(app)
@@ -39,8 +40,11 @@ sock = Sock(app)
 class CaptionSession:
     """One captioning session at a time (single-user local app)."""
 
-    def __init__(self, transcriber, vad_kind, cfg):
+    def __init__(self, transcriber, vad_kind, cfg, model_factory=None):
         self.asr = transcriber
+        self.model_factory = model_factory   # builds a transcriber for a model name
+        self.models = {transcriber.model_size: transcriber}  # loaded-model cache
+        self.loading = False
         self.vad_kind = vad_kind
         self.cfg = cfg
         self.clients = set()
@@ -136,6 +140,29 @@ class CaptionSession:
     def stop(self):
         self.stop_event.set()
 
+    def info(self):
+        return {"type": "model", "model": self.asr.describe(),
+                "model_size": self.asr.model_size,
+                "language": self.asr.language or "auto", "loading": self.loading}
+
+    def configure(self, model=None, language=None):
+        """Change model/language from the UI (only while not captioning)."""
+        if self.running or self.loading:
+            raise RuntimeError("Stop captioning before changing settings")
+        if model and model != self.asr.model_size and self.model_factory:
+            language = language or self.asr.language
+            if model not in self.models:
+                self.loading = True
+                self.broadcast(self.info())
+                try:
+                    self.models[model] = self.model_factory(model)
+                finally:
+                    self.loading = False
+            self.asr = self.models[model]
+        if language:
+            self.asr.set_language(language)
+        self.broadcast(self.info())
+
     # -- output --------------------------------------------------------------
     def transcript_text(self):
         lines = []
@@ -183,6 +210,9 @@ def ws_handler(ws):
     ws.send(json.dumps({
         "type": "hello",
         "model": session.asr.describe(),
+        "model_size": session.asr.model_size,
+        "language": session.asr.language or "auto",
+        "models": MODEL_CHOICES,
         "sources": list_sources() + (["file"] if samples else []),
         "samples": samples,
         "running": session.running,
@@ -198,6 +228,16 @@ def ws_handler(ws):
                         session.start(msg.get("source"), msg.get("sample"))
                     elif msg.get("action") == "stop":
                         session.stop()
+                    elif msg.get("action") == "configure":
+                        # model loading can take a while: do it off the socket loop
+                        def job(m=msg):
+                            try:
+                                session.configure(m.get("model"), m.get("language"))
+                            except Exception as e:
+                                session.broadcast({"type": "status", "running": session.running,
+                                                   "error": str(e)})
+                                session.broadcast(session.info())
+                        threading.Thread(target=job, daemon=True).start()
                 except Exception as e:
                     ws.send(json.dumps({"type": "status", "running": False, "error": str(e)}))
             while not outbox.empty():
@@ -224,18 +264,18 @@ def main():
     args = p.parse_args()
 
     vocab = Path(args.vocab_file).read_text(encoding="utf-8") if args.vocab_file else ""
-    if args.fake:
-        asr = FakeTranscriber()
-    else:
-        print(f"Loading Whisper '{args.model}' (first run downloads the model)...")
-        asr = WhisperTranscriber(args.model, args.device, args.compute_type,
-                                 args.language, vocab.replace("\n", ", "))
+    def factory(model_size):
+        print(f"Loading Whisper '{model_size}' (first run downloads the model)...")
+        return WhisperTranscriber(model_size, args.device, args.compute_type,
+                                  args.language, vocab.replace("\n", ", "))
+
+    asr = FakeTranscriber() if args.fake else factory(args.model)
     print(f"Model ready: {asr.describe()}")
     cfg = StreamConfig(partial_interval=args.partial_interval,
                        endpoint_silence=args.endpoint_silence)
 
     global session
-    session = CaptionSession(asr, args.vad, cfg)
+    session = CaptionSession(asr, args.vad, cfg, None if args.fake else factory)
     print(f"Open http://localhost:{args.port}")
     app.run(host="127.0.0.1", port=args.port, threaded=True)
 

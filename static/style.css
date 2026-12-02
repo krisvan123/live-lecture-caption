@@ -27,7 +27,12 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 260px; gap: 16px; padd
        overflow-y: auto; font-size: var(--caption); line-height: 1.5; }
 .captions .line { margin: 0 0 .5em; }
 .captions .ts { font-size: 13px; color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
-.partial { color: var(--muted); font-style: italic; margin: 0; }
+.partial { margin: 0; }
+.partial #stable { color: var(--text); opacity: .75; }
+.partial #unstable { color: var(--muted); font-style: italic; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+         font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+.field select { padding: 6px 8px; max-width: 150px; }
 .hint { color: var(--muted); font-size: 16px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .stat { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }

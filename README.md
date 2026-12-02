@@ -19,7 +19,7 @@ flowchart LR
     B --> C[VAD<br>Silero or energy]
     C -->|speech| D[Utterance buffer]
     D -->|every ~1 s| E[Whisper greedy<br>PARTIAL]
-    D -->|0.7 s silence or 12 s max| F[Whisper beam 5<br>FINAL]
+    D -->|pause or 15 s max| F[Whisper beam 5<br>FINAL]
     E --> G[WebSocket]
     F --> G
     G --> H[Browser UI<br>captions + latency]
@@ -33,6 +33,20 @@ more with beam search and committed as **final** text. The previous final text i
 given to Whisper as a prompt, so the next sentence keeps context. A reader thread
 fills a queue so no audio is lost while the model is busy; if the model falls
 behind, partial decodes are skipped until it catches up.
+
+Extra steps that make the captions usable in a real lecture:
+
+- **Stable partials (local agreement):** a word is locked once two consecutive partial
+  decodes agree on it. Locked words stay put on screen (darker); only the tail after
+  them (grey, italic) can still change. This reduces flickering text.
+- **Bounded latency on long sentences:** every partial re-decodes the whole utterance,
+  so cost grows with its length. After 8 s the utterance ends at the next short pause
+  (0.25 s instead of 0.7 s); 15 s is a hard limit. The partial interval also adapts:
+  it is at least 1.5 × the last partial inference time, so slow hardware does not
+  fall further behind.
+- **Hallucination filter:** Whisper sometimes outputs text that was never spoken
+  (e.g. "Terima kasih telah menonton") or loops on repeated words. Those outputs are
+  removed or collapsed (`app/textfilter.py`).
 
 | Metric | Meaning |
 |---|---|
@@ -72,6 +86,8 @@ Useful options:
 | `--vocab-file` | – | course terms to bias recognition, e.g. `vocab/intelligent_systems.txt` |
 | `--partial-interval` | `1.0` | seconds of new audio between partial updates |
 | `--endpoint-silence` | `0.7` | pause length that ends a sentence |
+
+The model and language can also be changed in the app's side panel (when not captioning).
 
 Audio sources in the UI:
 
@@ -126,6 +142,7 @@ app/
   audio_sources.py   loopback / mic / file capture -> 16 kHz blocks
   vad.py             Silero and energy-based voice activity detection
   transcriber.py     local faster-whisper inference
+  textfilter.py      hallucination / repetition clean-up
   streaming.py       partial/final streaming logic + latency measurement
   config.py          audio format and streaming parameters
 server.py            Flask + WebSocket web app

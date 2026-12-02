@@ -80,3 +80,69 @@ def test_normalize_and_wer():
     # 1 deletion (language) + 1 insertion (sekali) over 5 reference words
     assert s["deletions"] == 1 and s["insertions"] == 1
     assert abs(s["wer"] - 0.4) < 1e-9
+
+
+# ---- improvements: local agreement, long sentences, hallucination filter ----
+
+from app.streaming import agreed_prefix  # noqa: E402
+from app.textfilter import clean, collapse_repeats  # noqa: E402
+
+
+class ScriptedTranscriber(FakeTranscriber):
+    """Returns pre-written partial hypotheses in order, like a real model revising itself."""
+
+    def __init__(self, partials, infer=0.01):
+        self.partials = list(partials)
+        self.infer = infer
+
+    def transcribe(self, audio, final, context=""):
+        if final:
+            return "final text", self.infer
+        return (self.partials.pop(0) if self.partials else ""), self.infer
+
+
+def test_agreed_prefix_ignores_case_and_punctuation():
+    assert agreed_prefix("Selamat pagi, semua".split(), "selamat pagi semuanya".split()) == 2
+
+
+def test_local_agreement_locks_words():
+    asr = ScriptedTranscriber(["selamat", "selamat pagi semua", "selamat pagi semuanya hari",
+                               "selamat pagi semuanya hari ini"])
+    events = []
+    rec = StreamingRecognizer(asr, EnergyVAD(), StreamConfig())
+    run_stream(FileSource("s", realtime=True, audio=synth([(0.5, False), (4.6, True), (1, False)])),
+               rec, events.append, threading.Event())
+    partials = [e for e in events if e["type"] == "partial"]
+    assert [p["stable"] for p in partials[:4]] == [
+        "", "selamat", "selamat pagi", "selamat pagi semuanya hari"]
+    assert partials[2]["unstable"] == "semuanya hari"
+    # locked words never disappear from the start of later partials
+    for a, b in zip(partials, partials[1:]):
+        assert b["text"].startswith(a["stable"])
+
+
+def test_long_speech_ends_at_short_pause_after_soft_limit():
+    # 9.5 s of speech with a 0.3 s pause at 9 s: a 0.3 s pause is too short to end a
+    # normal sentence (0.7 s) but ends it after the 8 s soft limit.
+    audio = synth([(0.5, False), (9.0, True), (0.3, False), (3, True), (1, False)])
+    finals = [e for e in run(audio) if e["type"] == "final"]
+    assert len(finals) == 2
+    assert not finals[0]["forced"]
+    assert 9.0 <= finals[0]["end"] <= 10.0
+
+
+def test_partial_interval_adapts_to_slow_inference():
+    rec = StreamingRecognizer(FakeTranscriber(), EnergyVAD(), StreamConfig(partial_interval=1.0))
+    rec.last_partial_infer = 2.0
+    assert rec.partial_interval() == 3.0
+    rec.last_partial_infer = 0.2
+    assert rec.partial_interval() == 1.0
+
+
+def test_hallucination_and_repetition_filter():
+    assert clean("Terima kasih telah menonton!") == ""
+    assert clean("Thanks for watching.") == ""
+    assert clean("Terima kasih.") == "Terima kasih."          # real speech is kept
+    assert collapse_repeats("ya ya ya ya ya oke") == "ya oke"
+    assert collapse_repeats("oke jadi oke jadi oke jadi kita mulai") == "oke jadi kita mulai"
+    assert collapse_repeats("ini sangat sangat penting") == "ini sangat sangat penting"

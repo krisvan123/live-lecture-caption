@@ -11,6 +11,19 @@ function ts(start) {
 }
 function scroll() { if ($("autoscroll").checked) $("captions").scrollTop = $("captions").scrollHeight; }
 
+function setPartial(stable, unstable) {
+  $("stable").textContent = stable || "";
+  $("unstable").textContent = unstable || "";
+}
+
+function showModel(ev) {
+  $("model").textContent = ev.loading ? "memuat model…" : ev.model;
+  if (ev.model_size) $("model-select").value = ev.model_size;
+  if (ev.language) $("lang-select").value = ev.language;
+  $("model-select").disabled = $("lang-select").disabled = running || ev.loading;
+  $("toggle").disabled = !!ev.loading;
+}
+
 function addFinal(ev) {
   $("empty").hidden = true;
   const p = document.createElement("p");
@@ -18,7 +31,7 @@ function addFinal(ev) {
   p.innerHTML = `<span class="ts">${ts(ev.start)}</span>`;
   p.append(document.createTextNode(ev.text));
   $("finals").append(p);
-  $("partial").textContent = "";
+  setPartial("", "");
   scroll();
 }
 
@@ -29,6 +42,7 @@ function setRunning(on, source) {
   $("toggle").classList.toggle("stop", on);
   $("status").textContent = on ? "Listening" : "Idle";
   $("source").disabled = $("sample").disabled = on;
+  $("model-select").disabled = $("lang-select").disabled = on;
   if (on && source) msg(source);
 }
 
@@ -40,7 +54,9 @@ function connect() {
     const ev = JSON.parse(e.data);
     switch (ev.type) {
       case "hello":
-        $("model").textContent = ev.model;
+        $("model-select").innerHTML = (ev.models || []).map((m) => `<option>${m}</option>`).join("");
+        if (ev.model_size && !(ev.models || []).includes(ev.model_size))
+          $("model-select").insertAdjacentHTML("afterbegin", `<option>${ev.model_size}</option>`);
         $("source").innerHTML = ev.sources.map((s) => `<option value="${s}">${LABELS[s] || s}</option>`).join("");
         $("sample").innerHTML = ev.samples.map((s) => `<option>${s}</option>`).join("");
         $("sample").hidden = $("source").value !== "file";
@@ -49,6 +65,10 @@ function connect() {
         $("finals").innerHTML = "";
         ev.finals.forEach(addFinal);
         setRunning(ev.running);
+        showModel(ev);
+        break;
+      case "model":
+        showModel(ev);
         break;
       case "status":
         setRunning(ev.running, ev.source);
@@ -56,12 +76,13 @@ function connect() {
         else if (ev.saved) msg("Tersimpan: " + ev.saved);
         break;
       case "partial":
-        $("partial").textContent = ev.text;
+        // stable = words locked by local agreement, unstable = tail that may still change
+        setPartial(ev.stable ?? "", ev.unstable ?? ev.text);
         if (ev.text) $("empty").hidden = true;
         scroll();
         break;
       case "final":
-        if (ev.text) addFinal(ev); else $("partial").textContent = "";
+        if (ev.text) addFinal(ev); else setPartial("", "");
         break;
       case "stats":
         $("lat").textContent = fmt(ev.partial_latency_last);
@@ -76,9 +97,15 @@ function connect() {
 
 $("toggle").onclick = () => {
   if (running) return ws.send(JSON.stringify({ action: "stop" }));
-  $("finals").innerHTML = ""; $("partial").textContent = ""; msg("");
+  $("finals").innerHTML = ""; setPartial("", ""); msg("");
   ws.send(JSON.stringify({ action: "start", source: $("source").value, sample: $("sample").value }));
 };
+const configure = () => {
+  msg("");
+  ws.send(JSON.stringify({ action: "configure", model: $("model-select").value, language: $("lang-select").value }));
+};
+$("model-select").onchange = configure;
+$("lang-select").onchange = configure;
 $("source").onchange = () => { $("sample").hidden = $("source").value !== "file"; };
 let size = 26;
 const setSize = (d) => { size = Math.min(48, Math.max(16, size + d)); document.documentElement.style.setProperty("--caption", size + "px"); };

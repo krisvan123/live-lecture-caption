@@ -7,6 +7,8 @@ import time
 
 import numpy as np
 
+from .textfilter import clean
+
 
 def pick_device(device: str, compute_type: str):
     """'auto' -> CUDA GPU with float16 if available, otherwise CPU with int8."""
@@ -36,6 +38,9 @@ class WhisperTranscriber:
                                   compute_type=self.compute_type,
                                   cpu_threads=cpu_threads)
 
+    def set_language(self, language):
+        self.language = None if language in (None, "", "auto") else language
+
     def describe(self):
         return f"whisper-{self.model_size} ({self.device}, {self.compute_type})"
 
@@ -63,13 +68,17 @@ class WhisperTranscriber:
             if seg.no_speech_prob > 0.6 and seg.avg_logprob < -1.0:
                 continue
             texts.append(seg.text.strip())
-        return " ".join(texts).strip(), time.perf_counter() - t0
+        return clean(" ".join(texts)), time.perf_counter() - t0
 
 
 class FakeTranscriber:
     """Dummy model for tests and for checking the UI without downloading Whisper."""
 
     model_size = "fake"
+    language = "id"
+
+    def set_language(self, language):
+        self.language = language
 
     def describe(self):
         return "fake transcriber (no ASR)"

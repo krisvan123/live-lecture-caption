@@ -28,7 +28,7 @@
     <p id="empty" class="hint">Pilih sumber audio lalu tekan <b>Start</b>.
       Pakai <b>Loopback</b> untuk menangkap suara Zoom/Teams dari laptop ini.</p>
     <div id="finals"></div>
-    <p id="partial" class="partial"></p>
+    <p id="partial" class="partial"><span id="stable"></span> <span id="unstable"></span></p>
   </section>
 
   <aside class="panel">
@@ -37,6 +37,15 @@
     <div class="stat"><span>Latency rata-rata</span><b id="latAvg">–</b></div>
     <div class="stat"><span>Latency final</span><b id="latFinal">–</b></div>
     <div class="stat"><span>Real-time factor</span><b id="rtf">–</b></div>
+    <hr>
+    <label class="field">Model
+      <select id="model-select" aria-label="Model"></select></label>
+    <label class="field">Bahasa
+      <select id="lang-select" aria-label="Language">
+        <option value="id">Indonesia</option>
+        <option value="en">English</option>
+        <option value="auto">Deteksi otomatis</option>
+      </select></label>
     <hr>
     <div class="row">
       <button id="smaller" title="Perkecil teks">A−</button>
