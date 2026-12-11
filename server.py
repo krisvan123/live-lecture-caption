@@ -251,7 +251,7 @@ def ws_handler(ws):
 
 def main():
     p = argparse.ArgumentParser(description="Live lecture captions with local Whisper")
-    p.add_argument("--model", default="small", help="tiny | base | small | medium | large-v3 ...")
+    p.add_argument("--model", default="small", help="tiny | base | small | medium | large-v3-turbo")
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.add_argument("--compute-type", default="auto", help="auto | int8 | float16 | float32")
     p.add_argument("--language", default="id", help="id | en | auto")

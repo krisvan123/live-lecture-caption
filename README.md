@@ -80,10 +80,10 @@ Useful options:
 
 | Option | Default | |
 |---|---|---|
-| `--model` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3` (bigger = more accurate, slower) |
+| `--model` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3-turbo` (bigger = more accurate, slower) |
 | `--language` | `id` | `id`, `en`, or `auto` |
 | `--vad` | `silero` | `silero` (neural, robust to noise) or `energy` (simple threshold) |
-| `--vocab-file` | – | course terms to bias recognition, e.g. `vocab/intelligent_systems.txt` |
+| `--vocab-file` | – | course terms to bias recognition, e.g. `vocab/intelligent_systems.txt` (keep it under ~50 words: Whisper's prompt is limited to ~224 tokens and also holds the previous sentence) |
 | `--partial-interval` | `1.0` | seconds of new audio between partial updates |
 | `--endpoint-silence` | `0.7` | pause length that ends a sentence |
 

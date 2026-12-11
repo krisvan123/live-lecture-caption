@@ -29,7 +29,7 @@ from collections import deque
 
 import numpy as np
 
-from .config import BLOCK_SEC, StreamConfig
+from .config import BLOCK_SEC, SAMPLE_RATE, StreamConfig
 from .textfilter import norm_word
 
 
@@ -144,7 +144,7 @@ class StreamingRecognizer:
             "unstable": " ".join(unstable),
             "latency": time.monotonic() - newest_capture_wall,
             "infer_time": infer,
-            "audio_dur": len(audio) / 16000,
+            "audio_dur": len(audio) / SAMPLE_RATE,
         }
 
     def _finalize(self, forced):
@@ -162,7 +162,7 @@ class StreamingRecognizer:
             "end": round(self.seg_start + keep * BLOCK_SEC, 2),
             "latency": time.monotonic() - self.last_voiced_wall,
             "infer_time": infer,
-            "audio_dur": len(audio) / 16000,
+            "audio_dur": len(audio) / SAMPLE_RATE,
             "forced": forced,
         }
         if text:

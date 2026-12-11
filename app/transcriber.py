@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 
+from .config import SAMPLE_RATE
 from .textfilter import clean
 
 
@@ -84,6 +85,6 @@ class FakeTranscriber:
         return "fake transcriber (no ASR)"
 
     def transcribe(self, audio, final, context=""):
-        n = max(1, int(len(audio) / 16000 * 2))  # ~2 words per second
+        n = max(1, int(len(audio) / SAMPLE_RATE * 2))  # ~2 words per second
         word = "final" if final else "partial"
         return " ".join([word] * n), 0.01
