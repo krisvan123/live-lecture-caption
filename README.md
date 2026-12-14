@@ -66,8 +66,16 @@ pip install -r requirements.txt
 ```
 
 The Whisper model is downloaded once on the first run, then works offline.
-With an NVIDIA GPU (CUDA + cuDNN installed) it is used automatically; otherwise the
-model runs on CPU with int8 quantisation.
+An NVIDIA GPU is used automatically when the CUDA 12 libraries are available;
+otherwise the model runs on CPU with int8 quantisation. On Windows the libraries can be
+installed into the venv (no system-wide CUDA needed, the app finds them by itself):
+
+```bash
+pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+```
+
+If a GPU is found but the libraries are missing, the app prints a warning and falls
+back to CPU. Use `--device cpu` or `--device cuda` to force one.
 
 ## Run the app
 
@@ -112,6 +120,17 @@ data/
   noise_10db/   ...
 ```
 
+Test clips can also be taken from a YouTube lecture. This downloads the audio, cuts it
+into clips and saves YouTube's subtitles for each clip as a **draft** reference
+(`clipNN_draft.txt`). Correct the draft while listening and save it as `clipNN.txt`;
+only `clipNN.txt` is scored. `sources.csv` records the video and time range of each clip.
+
+```bash
+python -m evaluation.fetch_youtube                                   # example lecture, 3 x 2 min
+python -m evaluation.fetch_youtube --url URL --clips 5 --length 90
+python -m evaluation.fetch_youtube --url URL --segments "1:00-3:00,10:30-12:00"
+```
+
 ```bash
 # streamed at real-time speed through the same recognizer as the app
 python -m evaluation.evaluate data --model small --tag small
@@ -147,7 +166,7 @@ app/
   config.py          audio format and streaming parameters
 server.py            Flask + WebSocket web app
 templates/, static/  browser UI
-evaluation/          WER/CER, latency, RTF experiments, noise mixing
+evaluation/          WER/CER, latency, RTF experiments, noise mixing, YouTube clips
 vocab/               domain vocabulary prompts
 docs/                AI usage log
 tests/

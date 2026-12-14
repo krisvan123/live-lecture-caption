@@ -8,4 +8,5 @@ flask-sock>=0.7
 soundcard>=0.4.3      # loopback capture (Windows / Linux)
 sounddevice>=0.4.6    # microphone capture
 jiwer>=3.0            # WER / CER
+yt-dlp                # evaluation clips from YouTube (evaluation/fetch_youtube.py)
 pytest

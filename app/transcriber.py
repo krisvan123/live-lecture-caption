@@ -3,12 +3,38 @@
 No audio leaves the computer: the model weights are downloaded once from
 Hugging Face on first run, then everything runs offline on CPU or GPU.
 """
+import os
+import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
 from .config import SAMPLE_RATE
 from .textfilter import clean
+
+# Windows has no symlinks without Developer Mode; the Hugging Face cache still works.
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+
+def add_cuda_dll_paths():
+    """Windows: make CUDA 12 DLLs from pip packages (nvidia-cublas-cu12,
+    nvidia-cudnn-cu12) visible to CTranslate2, so no system-wide CUDA install
+    or manual PATH edit is needed."""
+    if sys.platform != "win32":
+        return
+    for base in map(Path, sys.path):
+        nvidia = base / "nvidia"
+        if not nvidia.is_dir():
+            continue
+        for lib in ("cublas", "cudnn", "cuda_runtime"):
+            bin_dir = nvidia / lib / "bin"
+            if bin_dir.is_dir():
+                os.add_dll_directory(str(bin_dir))
+                os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+
+
+add_cuda_dll_paths()
 
 
 def pick_device(device: str, compute_type: str):
@@ -38,6 +64,21 @@ class WhisperTranscriber:
         self.model = WhisperModel(model_size, device=self.device,
                                   compute_type=self.compute_type,
                                   cpu_threads=cpu_threads)
+        if self.device == "cuda":
+            # A GPU can be detected while the CUDA libraries are missing; that only
+            # fails at the first decode. Test once now and fall back to CPU if so.
+            try:
+                segs, _ = self.model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32),
+                                                language="en", without_timestamps=True)
+                list(segs)
+            except RuntimeError as e:
+                if device == "cuda":  # GPU was requested explicitly: report it
+                    raise
+                print(f"! GPU unavailable ({e}). Falling back to CPU int8.\n"
+                      "  For GPU: pip install nvidia-cublas-cu12 \"nvidia-cudnn-cu12==9.*\"")
+                self.device, self.compute_type = "cpu", "int8"
+                self.model = WhisperModel(model_size, device="cpu", compute_type="int8",
+                                          cpu_threads=cpu_threads)
 
     def set_language(self, language):
         self.language = None if language in (None, "", "auto") else language
